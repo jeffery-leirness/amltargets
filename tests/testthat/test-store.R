@@ -27,7 +27,7 @@ test_that("keep_anchor removes .keep once a directory is non-empty", {
 })
 
 
-test_that("aml_store_pull copies metadata and symlinks objects to the cloud", {
+test_that("aml_store_pull copies metadata and repairs a broken objects link", {
     tmp <- withr::local_tempdir()
     local_store <- fs::path(tmp, "_targets")
     cloud_base <- fs::path(tmp, "cloud")
@@ -35,7 +35,11 @@ test_that("aml_store_pull copies metadata and symlinks objects to the cloud", {
 
     cloud_meta <- fs::path(cloud_base, project, "meta")
     cloud_objects <- fs::path(cloud_base, project, "objects")
-    fs::dir_create(c(cloud_meta, cloud_objects))
+    fs::dir_create(c(cloud_meta, cloud_objects, local_store))
+    fs::link_create(
+      fs::path(tmp, "missing_objects"),
+      fs::path(local_store, "objects")
+    )
     writeLines("meta-contents", fs::path(cloud_meta, "meta"))
 
     local_mocked_bindings(
@@ -77,7 +81,7 @@ test_that("aml_store_push copies local metadata files to the cloud store", {
 })
 
 
-test_that("aml_store_reset deletes the store and parity symlinks", {
+test_that("aml_store_reset removes package parity links but preserves user links", {
     tmp <- withr::local_tempdir()
 
     withr::with_dir(tmp, {
@@ -88,6 +92,8 @@ test_that("aml_store_reset deletes the store and parity symlinks", {
         target <- fs::path(tmp, "target")
         fs::dir_create(target)
         fs::link_create(target, fs::path("data", "blob_storage"))
+        fs::link_create(target, fs::path("data", "workspace"))
+        fs::link_create(target, fs::path("data", "user_data"))
 
         local_mocked_bindings(
             tar_config_get = function(...) as.character(local_store),
@@ -97,6 +103,40 @@ test_that("aml_store_reset deletes the store and parity symlinks", {
         expect_true(aml_store_reset(project = "region_a", link_dir = "data"))
         expect_false(fs::dir_exists(local_store))
         expect_false(fs::link_exists(fs::path("data", "blob_storage")))
+        expect_false(fs::link_exists(fs::path("data", "workspace")))
+        expect_true(fs::link_exists(fs::path("data", "user_data")))
+    })
+})
+
+
+test_that("aml_store_reset supports custom parity link names", {
+    tmp <- withr::local_tempdir()
+
+    withr::with_dir(tmp, {
+        local_store <- fs::path(tmp, "_targets")
+        fs::dir_create(local_store)
+        fs::dir_create("data")
+        target <- fs::path(tmp, "target")
+        fs::dir_create(target)
+        fs::link_create(target, fs::path("data", "blob_mount"))
+        fs::link_create(target, fs::path("data", "workspace_mount"))
+        fs::link_create(target, fs::path("data", "user_link"))
+
+        local_mocked_bindings(
+            tar_config_get = function(...) as.character(local_store),
+            .package = "targets"
+        )
+
+        aml_store_reset(
+            project = "region_a",
+            link_dir = "data",
+            blob_link_name = "blob_mount",
+            workspace_link_name = "workspace_mount"
+        )
+
+        expect_false(fs::link_exists(fs::path("data", "blob_mount")))
+        expect_false(fs::link_exists(fs::path("data", "workspace_mount")))
+        expect_true(fs::link_exists(fs::path("data", "user_link")))
     })
 })
 

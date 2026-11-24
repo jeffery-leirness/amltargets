@@ -28,6 +28,30 @@ resolve_azure_arg <- function(value, env_var, arg_name) {
 }
 
 
+warn_if_targets_not_ignored <- function(code_dir = getwd()) {
+  targets_path <- fs::path(code_dir, "_targets")
+  if (!dir.exists(targets_path) && !fs::link_exists(targets_path)) {
+    return(invisible(FALSE))
+  }
+
+  ignore_file <- fs::path(code_dir, ".amlignore")
+  ignore_rules <- if (fs::file_exists(ignore_file)) {
+    trimws(readLines(ignore_file, warn = FALSE))
+  } else {
+    character()
+  }
+  ignore_rules <- sub("^/", "", sub("\\s+#.*$", "", ignore_rules))
+  ignored <- any(ignore_rules %in% c("_targets", "_targets/"))
+
+  if (!ignored) {
+    cli::cli_warn(
+      "The Azure ML code snapshot contains {.path _targets/}, but {.path .amlignore} does not exclude it. Add a line containing {.val _targets/} to avoid packaging the pipeline cache."
+    )
+  }
+  invisible(ignored)
+}
+
+
 #' Write an Azure ML Command Job YAML file
 #'
 #' Assembles an Azure ML Command Job YAML with split-storage support and writes
@@ -54,6 +78,8 @@ write_job_yaml <- function(
   datastore_path,
   environment
 ) {
+  warn_if_targets_not_ignored()
+
   job <- list(
     `$schema` = "https://azuremlschemas.azureedge.net/latest/commandJob.schema.json",
     type = "command",

@@ -46,8 +46,11 @@ aml_store_pull <- function(
     )
   }
 
-  if (!fs::link_exists(local_objects_dir)) {
-    if (fs::dir_exists(local_objects_dir)) {
+  if (!fs::link_exists(local_objects_dir) || !dir.exists(local_objects_dir)) {
+    if (fs::link_exists(local_objects_dir)) {
+      fs::link_delete(local_objects_dir)
+    }
+    if (dir.exists(local_objects_dir)) {
       fs::dir_delete(local_objects_dir)
     }
     fs::link_create(fs::path_abs(cloud_objects_dir), local_objects_dir)
@@ -104,6 +107,10 @@ aml_store_push <- function(
 #'   `TAR_PROJECT` environment variable.
 #' @param link_dir Character scalar. Parent directory containing parity
 #'   symlinks. Defaults to `"data"`.
+#' @param blob_link_name Character scalar. Name of the package-managed blob
+#'   parity symlink. Defaults to `"blob_storage"`.
+#' @param workspace_link_name Character scalar. Name of the package-managed
+#'   workspace parity symlink. Defaults to `"workspace"`.
 #'
 #' @return Invisibly, the character path to the updated local targets store.
 #' @export
@@ -112,14 +119,21 @@ aml_store_sync <- function(
   container_name,
   cloud_store_base,
   project = Sys.getenv("TAR_PROJECT"),
-  link_dir = "data"
+  link_dir = "data",
+  blob_link_name = "blob_storage",
+  workspace_link_name = "workspace"
 ) {
   cli::cli_inform(
     "Synchronizing remote cluster results to local environment..."
   )
   is_azure <- nzchar(Sys.getenv("AZUREML_RUN_ID"))
 
-  aml_store_reset(project = project, link_dir = link_dir)
+  aml_store_reset(
+    project = project,
+    link_dir = link_dir,
+    blob_link_name = blob_link_name,
+    workspace_link_name = workspace_link_name
+  )
 
   if (is_azure) {
     cli::cli_alert_info(
@@ -145,7 +159,9 @@ aml_store_sync <- function(
   aml_parity(
     account_name = account_name,
     container_name = container_name,
-    link_dir = link_dir
+    link_dir = link_dir,
+    blob_link_name = blob_link_name,
+    workspace_link_name = workspace_link_name
   )
   targets_store <- aml_store_pull(
     cloud_store_base = cloud_store_base,
@@ -161,16 +177,25 @@ aml_store_sync <- function(
 
 #' Reset the local targets cache and parity symlinks
 #'
+#' Only the named package parity links are removed; unrelated links in
+#' `link_dir` are preserved.
+#'
 #' @param project Character scalar. Target project/region ID. Defaults to the
 #'   `TAR_PROJECT` environment variable.
 #' @param link_dir Character scalar. Parent directory containing parity
 #'   symlinks. Defaults to `"data"`.
+#' @param blob_link_name Character scalar. Name of the package-managed blob
+#'   parity symlink. Defaults to `"blob_storage"`.
+#' @param workspace_link_name Character scalar. Name of the package-managed
+#'   workspace parity symlink. Defaults to `"workspace"`.
 #'
 #' @return Invisibly, `TRUE`.
 #' @export
 aml_store_reset <- function(
   project = Sys.getenv("TAR_PROJECT"),
-  link_dir = "data"
+  link_dir = "data",
+  blob_link_name = "blob_storage",
+  workspace_link_name = "workspace"
 ) {
   cli::cli_inform(
     "Clearing local cache and symlinks for project {.val {project}}..."
@@ -190,16 +215,18 @@ aml_store_reset <- function(
     cli::cli_alert_info("No targets store found at {.path {targets_store}}.")
   }
 
-  if (fs::dir_exists(link_dir)) {
-    symlinks <- fs::dir_ls(link_dir) |> purrr::keep(fs::is_link)
-    if (length(symlinks) > 0) {
-      fs::link_delete(symlinks)
-      cli::cli_alert_success(
-        "Deleted symlinks: {.val {fs::path_file(symlinks)}}"
-      )
-    } else {
-      cli::cli_alert_info("No symlinks found in {.path {link_dir}} to delete.")
-    }
+  parity_links <- fs::path(
+    link_dir,
+    c(blob_link_name, workspace_link_name)
+  )
+  symlinks <- parity_links[fs::link_exists(parity_links)]
+  if (length(symlinks) > 0) {
+    fs::link_delete(symlinks)
+    cli::cli_alert_success(
+      "Deleted parity symlinks: {.val {fs::path_file(symlinks)}}"
+    )
+  } else {
+    cli::cli_alert_info("No package parity symlinks found to delete.")
   }
 
   invisible(TRUE)
@@ -214,11 +241,22 @@ aml_store_reset <- function(
 #'
 #' @param project Character scalar. Target project/region ID. Defaults to the
 #'   `TAR_PROJECT` environment variable.
+#' @param link_dir Character scalar. Parent directory containing parity
+#'   symlinks. Defaults to `"data"`.
+#' @param blob_link_name Character scalar. Name of the package-managed blob
+#'   parity symlink. Defaults to `"blob_storage"`.
+#' @param workspace_link_name Character scalar. Name of the package-managed
+#'   workspace parity symlink. Defaults to `"workspace"`.
 #'
 #' @return Invisibly, `TRUE` if valid; `FALSE` after self-healing a corrupted
 #'   store.
 #' @export
-aml_store_verify <- function(project = Sys.getenv("TAR_PROJECT")) {
+aml_store_verify <- function(
+  project = Sys.getenv("TAR_PROJECT"),
+  link_dir = "data",
+  blob_link_name = "blob_storage",
+  workspace_link_name = "workspace"
+) {
   targets_store <- targets::tar_config_get("store", project = project)
   local_objects_dir <- fs::path(targets_store, "objects")
   local_meta_file <- fs::path(targets_store, "meta", "meta")
@@ -236,7 +274,12 @@ aml_store_verify <- function(project = Sys.getenv("TAR_PROJECT")) {
     cli::cli_alert_warning(
       "Corrupted local target state or broken symlink; healing cache..."
     )
-    aml_store_reset(project = project)
+    aml_store_reset(
+      project = project,
+      link_dir = link_dir,
+      blob_link_name = blob_link_name,
+      workspace_link_name = workspace_link_name
+    )
     return(invisible(FALSE))
   }
 

@@ -31,6 +31,20 @@ test_that("resolve_azure_arg stops when neither value nor env var is set", {
   })
 })
 
+test_that("Azure code snapshot warns if the targets cache is not ignored", {
+  tmp <- withr::local_tempdir()
+  fs::dir_create(fs::path(tmp, "_targets"))
+
+  expect_warning(
+    amltargets:::warn_if_targets_not_ignored(tmp),
+    regexp = "does not exclude it"
+  )
+
+  writeLines("_targets/", fs::path(tmp, ".amlignore"))
+  expect_invisible(amltargets:::warn_if_targets_not_ignored(tmp))
+})
+
+
 test_that("write_job_yaml sets outputs$cluster_targets_dir$mode to rw_mount", {
   path <- amltargets:::write_job_yaml(
     target_name = "my_target",

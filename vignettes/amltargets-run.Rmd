@@ -48,7 +48,7 @@ Before using this package you need:
 
 ## Installation
 
-```{r install}
+```{r install, eval=FALSE}
 # install.packages("pak")
 pak::pkg_install("jeffery-leirness/amltargets")
 ```
@@ -143,7 +143,8 @@ need.
 
 Target `objects/` are written straight to blob storage through the symlink, but
 the local `meta` file is not. Push it back after every local `tar_make()` so the
-cloud store reflects the latest pipeline state:
+cloud store reflects the latest pipeline state. Only one local session or job
+should update a project's targets metadata store at a time:
 
 ```{r store-push}
 tar_make()
@@ -291,6 +292,11 @@ The orchestrator chooses one of three modes at runtime:
 | **Hybrid** (default) | Neither flag is set | Submits to Azure ML, polls from local R session |
 | **Cluster** | `AZUREML_RUN_ID` env var is set | Evaluates the command directly; used automatically inside the Azure ML job |
 | **Forced local** | `TAR_AZURE_ML_LOCAL=true` or `options(tar_azure_ml_local = TRUE)` | Evaluates locally; useful for rapid local testing without submitting jobs |
+
+Hybrid polling waits indefinitely by default. Set `max_wait` on `tar_aml_job()`
+to limit how long one local `tar_make()` call waits. When the limit is reached,
+the run token is kept so a later call can resume polling the same job. The
+wait limit does not cancel the remote Azure ML job.
 
 To test your pipeline end-to-end locally before spending cloud compute:
 

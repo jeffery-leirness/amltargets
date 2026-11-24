@@ -128,6 +128,11 @@ At runtime, the orchestrator automatically selects one mode:
 - Forced local mode: if `TAR_AZURE_ML_LOCAL=true` or
   `options(tar_azure_ml_local = TRUE)`
 
+Hybrid polling waits indefinitely by default. Set `max_wait` on `tar_aml_job()`
+to limit how long one local `tar_make()` call waits; a timeout retains the run
+token so a later call can resume polling the same job; it does not cancel the
+remote Azure ML job.
+
 For rapid local tests without cloud submission:
 
 ```{r local-mode, eval=FALSE}

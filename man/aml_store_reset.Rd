@@ -4,7 +4,12 @@
 \alias{aml_store_reset}
 \title{Reset the local targets cache and parity symlinks}
 \usage{
-aml_store_reset(project = Sys.getenv("TAR_PROJECT"), link_dir = "data")
+aml_store_reset(
+  project = Sys.getenv("TAR_PROJECT"),
+  link_dir = "data",
+  blob_link_name = "blob_storage",
+  workspace_link_name = "workspace"
+)
 }
 \arguments{
 \item{project}{Character scalar. Target project/region ID. Defaults to the
@@ -12,10 +17,17 @@ aml_store_reset(project = Sys.getenv("TAR_PROJECT"), link_dir = "data")
 
 \item{link_dir}{Character scalar. Parent directory containing parity
 symlinks. Defaults to `"data"`.}
+
+\item{blob_link_name}{Character scalar. Name of the package-managed blob
+parity symlink. Defaults to `"blob_storage"`.}
+
+\item{workspace_link_name}{Character scalar. Name of the package-managed
+workspace parity symlink. Defaults to `"workspace"`.}
 }
 \value{
 Invisibly, `TRUE`.
 }
 \description{
-Reset the local targets cache and parity symlinks
+Only the named package parity links are removed; unrelated links in
+`link_dir` are preserved.
 }

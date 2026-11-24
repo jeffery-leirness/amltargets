@@ -112,6 +112,38 @@ test_that("tar_aml_job embeds deps formula in the command", {
 })
 
 
+test_that("tar_aml_job forwards the optional max_wait setting", {
+  t <- tar_aml_job(
+    timed_target,
+    1 + 1,
+    cluster = "cpu-cluster",
+    datastore_path = DS_PATH,
+    environment = ENV_REF,
+    resource_group = "my-rg",
+    workspace = "my-ws",
+    max_wait = 120
+  )
+  expect_match(paste(deparse(t$command$expr), collapse = " "), "max_wait = 120")
+})
+
+
+test_that("tar_aml_job rejects a negative max_wait", {
+  expect_error(
+    tar_aml_job(
+      invalid_wait_target,
+      1 + 1,
+      cluster = "cpu-cluster",
+      datastore_path = DS_PATH,
+      environment = ENV_REF,
+      resource_group = "my-rg",
+      workspace = "my-ws",
+      max_wait = -1
+    ),
+    regexp = "non-negative"
+  )
+})
+
+
 test_that("tar_aml_job forwards ... to tar_target_raw (format)", {
   t <- tar_aml_job(
     formatted_target,
@@ -213,6 +245,100 @@ test_that("orchestrator submits a new job and writes token when none exists", {
 
     expect_equal(result, "target_result")
     expect_false(amltargets:::token_exists("submit_target"))
+  })
+})
+
+
+test_that("temporary job files are removed when submission fails", {
+  tmp_dir <- withr::local_tempdir()
+
+  withr::with_dir(tmp_dir, {
+    local_mocked_bindings(
+      write_job_yaml = function(...) {
+        writeLines("temporary yaml", "job.yaml")
+        "job.yaml"
+      },
+      submit_job = function(...) stop("submission failed"),
+      .package = "amltargets"
+    )
+
+    expect_error(
+      amltargets:::tar_aml_job_internal(
+        target_name = "cleanup_target",
+        command_str = "1 + 1",
+        deps = ~ 1 + 1,
+        cluster = "cpu-cluster",
+        resource_group = "my-rg",
+        workspace = "my-ws",
+        datastore_path = DS_PATH,
+        environment = ENV_REF
+      ),
+      regexp = "submission failed"
+    )
+    expect_length(
+      list.files(".", pattern = "^_azureml_", all.files = TRUE),
+      0L
+    )
+    expect_false(file.exists("job.yaml"))
+  })
+})
+
+
+test_that("wait limit retains the token so polling can resume later", {
+  tmp_dir <- withr::local_tempdir()
+
+  withr::with_dir(tmp_dir, {
+    local_mocked_bindings(
+      write_job_yaml = function(...) "fake.yml",
+      submit_job = function(...) "run-timeout-001",
+      get_job_status = function(...) stop("must not poll after zero wait"),
+      .package = "amltargets"
+    )
+
+    expect_error(
+      amltargets:::tar_aml_job_internal(
+        target_name = "timeout_target",
+        command_str = "1 + 1",
+        deps = ~ 1 + 1,
+        cluster = "cpu-cluster",
+        resource_group = "my-rg",
+        workspace = "my-ws",
+        datastore_path = DS_PATH,
+        environment = ENV_REF,
+        max_wait = 0
+      ),
+      regexp = "resume token was retained"
+    )
+    expect_true(amltargets:::token_exists("timeout_target"))
+  })
+})
+
+
+test_that("completed job with missing result retains its token", {
+  tmp_dir <- withr::local_tempdir()
+
+  withr::with_dir(tmp_dir, {
+    local_mocked_bindings(
+      write_job_yaml = function(...) "fake.yml",
+      submit_job = function(...) "run-missing-result-001",
+      get_job_status = function(...) "Completed",
+      .package = "amltargets"
+    )
+
+    expect_error(
+      amltargets:::tar_aml_job_internal(
+        target_name = "missing_result_target",
+        command_str = "1 + 1",
+        deps = ~ 1 + 1,
+        cluster = "cpu-cluster",
+        resource_group = "my-rg",
+        workspace = "my-ws",
+        datastore_path = DS_PATH,
+        environment = ENV_REF
+      ),
+      regexp = "resume token was retained"
+    )
+    expect_true(amltargets:::token_exists("missing_result_target"))
   })
 })
 

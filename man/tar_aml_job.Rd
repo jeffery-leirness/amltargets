@@ -13,6 +13,7 @@ tar_aml_job(
   resource_group = NULL,
   workspace = NULL,
   poll_interval = 60L,
+  max_wait = Inf,
   ...
 )
 }
@@ -41,6 +42,11 @@ variable. An error is raised if neither is set.}
 
 \item{poll_interval}{Integer scalar. Seconds to wait between status polls.
 Defaults to `60L`.}
+
+\item{max_wait}{Numeric scalar. Maximum seconds for this local session to
+poll for job completion. Defaults to `Inf` (unlimited). Reaching the limit
+stops polling but does not cancel the Azure ML job; the token is retained
+so a later call can resume.}
 
 \item{...}{Additional arguments forwarded to [targets::tar_target_raw()],
 e.g. `format`, `pattern`, `priority`.}

@@ -46,6 +46,10 @@
 #'   variable. An error is raised if neither is set.
 #' @param poll_interval Integer scalar. Seconds to wait between status polls.
 #'   Defaults to `60L`.
+#' @param max_wait Numeric scalar. Maximum seconds for this local session to
+#'   poll for job completion. Defaults to `Inf` (unlimited). Reaching the limit
+#'   stops polling but does not cancel the Azure ML job; the token is retained
+#'   so a later call can resume.
 #' @param ... Additional arguments forwarded to [targets::tar_target_raw()],
 #'   e.g. `format`, `pattern`, `priority`.
 #'
@@ -98,6 +102,7 @@ tar_aml_job <- function(
   resource_group = NULL,
   workspace = NULL,
   poll_interval = 60L,
+  max_wait = Inf,
   ...
 ) {
   # Capture name and command via NSE
@@ -118,6 +123,7 @@ tar_aml_job <- function(
     "AZURE_ML_WORKSPACE",
     "workspace"
   )
+  validate_max_wait(max_wait)
 
   # deps formula — embeds the raw expression so targets sees upstream symbols
   # for static dependency analysis without executing anything locally
@@ -139,7 +145,8 @@ tar_aml_job <- function(
       environment = environment,
       resource_group = resource_group,
       workspace = workspace,
-      poll_interval = poll_interval
+      poll_interval = poll_interval,
+      max_wait = max_wait
     ),
     list(
       target_name = name_str,
@@ -150,7 +157,8 @@ tar_aml_job <- function(
       environment = environment,
       resource_group = resource_group,
       workspace = workspace,
-      poll_interval = poll_interval
+      poll_interval = poll_interval,
+      max_wait = max_wait
     )
   )
 
@@ -159,6 +167,21 @@ tar_aml_job <- function(
     command = internal_call,
     ...
   )
+}
+
+
+validate_max_wait <- function(max_wait) {
+  if (
+    !is.numeric(max_wait) ||
+      length(max_wait) != 1L ||
+      is.na(max_wait) ||
+      max_wait < 0
+  ) {
+    cli::cli_abort(
+      "`max_wait` must be a non-negative number of seconds or `Inf`."
+    )
+  }
+  invisible(max_wait)
 }
 
 
@@ -185,6 +208,7 @@ tar_aml_job <- function(
 #' @param resource_group Character. Azure resource group name.
 #' @param workspace Character. Azure ML workspace name.
 #' @param poll_interval Integer. Seconds between status polls.
+#' @param max_wait Numeric. Maximum local polling seconds, or `Inf` for no limit.
 #'
 #' @return The target value, read from the shared `_targets/` mount after the
 #'   Azure ML job completes (hybrid mode), or the result of evaluating
@@ -199,8 +223,11 @@ tar_aml_job_internal <- function(
   environment,
   resource_group,
   workspace,
-  poll_interval = 60L
+  poll_interval = 60L,
+  max_wait = Inf
 ) {
+  validate_max_wait(max_wait)
+
   # ------------------------------------------------------------------
   # Guard: cluster mode or forced local mode
   # ------------------------------------------------------------------
@@ -222,6 +249,7 @@ tar_aml_job_internal <- function(
       tmpdir = ".",
       fileext = ".R"
     )
+    on.exit(unlink(script_file), add = TRUE)
     script_name <- basename(script_file)
     script_content <- c(
       "# Source targets script to load packages, globals, and user functions",
@@ -254,10 +282,11 @@ tar_aml_job_internal <- function(
       datastore_path = datastore_path,
       environment = environment
     )
+    on.exit(unlink(yaml_path), add = TRUE)
 
-    # 3. Submit the job and immediately clean up the local worker script
+    # 3. Submit the job, then clean up its temporary source files
     run_id <- submit_job(yaml_path, resource_group, workspace)
-    unlink(script_file)
+    unlink(c(script_file, yaml_path))
 
     write_token(target_name, run_id)
     cli::cli_inform(
@@ -271,21 +300,34 @@ tar_aml_job_internal <- function(
   }
 
   # ------------------------------------------------------------------
-  # Phase B: Poll until terminal state
+  # Phase B: Poll until terminal state or the optional wait limit
   # ------------------------------------------------------------------
+  wait_started <- proc.time()[["elapsed"]]
   while (TRUE) {
+    waited <- proc.time()[["elapsed"]] - wait_started
+    if (waited >= max_wait) {
+      cli::cli_abort(
+        "Wait limit of {max_wait} seconds reached for Azure ML job {run_id}; polling stopped, the remote job continues, and the resume token was retained."
+      )
+    }
+
     status <- get_job_status(run_id, resource_group, workspace)
 
     if (identical(status, "Completed")) {
-      delete_token(target_name)
-
-      # Retrieve the result from the cluster's transfer file
+      # Retrieve the result before deleting the token so local read failures can
+      # be retried without submitting a duplicate Azure ML job.
       transfer_dir <- file.path(targets::tar_path_store(), "azure_transfers")
       transfer_path <- file.path(
         transfer_dir,
         paste0(target_name, ".rds")
       )
+      if (!file.exists(transfer_path)) {
+        cli::cli_abort(
+          "Azure ML job {run_id} completed, but its result transfer file is missing: {.path {transfer_path}}. The resume token was retained."
+        )
+      }
       result <- readRDS(transfer_path)
+      delete_token(target_name)
 
       # Clean up the transfer file to keep the shared blob storage tidy
       unlink(transfer_path)
@@ -309,9 +351,14 @@ tar_aml_job_internal <- function(
       )
     }
 
+    waited <- proc.time()[["elapsed"]] - wait_started
+    remaining_wait <- max_wait - waited
+    if (remaining_wait <= 0) next
+
+    sleep_for <- min(poll_interval, remaining_wait)
     cli::cli_inform(
-      "{format(Sys.time(), '%Y-%m-%d %H:%M:%S')} Job {run_id} status: {status}. Polling again in {poll_interval}s..."
+      "{format(Sys.time(), '%Y-%m-%d %H:%M:%S')} Job {run_id} status: {status}. Polling again in {sleep_for}s..."
     )
-    Sys.sleep(poll_interval)
+    Sys.sleep(sleep_for)
   }
 }

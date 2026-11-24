@@ -13,7 +13,8 @@ tar_aml_job_internal(
   environment,
   resource_group,
   workspace,
-  poll_interval = 60L
+  poll_interval = 60L,
+  max_wait = Inf
 )
 }
 \arguments{
@@ -38,6 +39,8 @@ e.g. `"azureml:r-tidyverse@latest"`.}
 \item{workspace}{Character. Azure ML workspace name.}
 
 \item{poll_interval}{Integer. Seconds between status polls.}
+
+\item{max_wait}{Numeric. Maximum local polling seconds, or `Inf` for no limit.}
 }
 \value{
 The target value, read from the shared `_targets/` mount after the

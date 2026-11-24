@@ -9,7 +9,9 @@ aml_store_sync(
   container_name,
   cloud_store_base,
   project = Sys.getenv("TAR_PROJECT"),
-  link_dir = "data"
+  link_dir = "data",
+  blob_link_name = "blob_storage",
+  workspace_link_name = "workspace"
 )
 }
 \arguments{
@@ -25,6 +27,12 @@ store on Azure Blob storage.}
 
 \item{link_dir}{Character scalar. Parent directory containing parity
 symlinks. Defaults to `"data"`.}
+
+\item{blob_link_name}{Character scalar. Name of the package-managed blob
+parity symlink. Defaults to `"blob_storage"`.}
+
+\item{workspace_link_name}{Character scalar. Name of the package-managed
+workspace parity symlink. Defaults to `"workspace"`.}
 }
 \value{
 Invisibly, the character path to the updated local targets store.

@@ -4,11 +4,25 @@
 \alias{aml_store_verify}
 \title{Verify local store integrity and self-heal if corrupted}
 \usage{
-aml_store_verify(project = Sys.getenv("TAR_PROJECT"))
+aml_store_verify(
+  project = Sys.getenv("TAR_PROJECT"),
+  link_dir = "data",
+  blob_link_name = "blob_storage",
+  workspace_link_name = "workspace"
+)
 }
 \arguments{
 \item{project}{Character scalar. Target project/region ID. Defaults to the
 `TAR_PROJECT` environment variable.}
+
+\item{link_dir}{Character scalar. Parent directory containing parity
+symlinks. Defaults to `"data"`.}
+
+\item{blob_link_name}{Character scalar. Name of the package-managed blob
+parity symlink. Defaults to `"blob_storage"`.}
+
+\item{workspace_link_name}{Character scalar. Name of the package-managed
+workspace parity symlink. Defaults to `"workspace"`.}
 }
 \value{
 Invisibly, `TRUE` if valid; `FALSE` after self-healing a corrupted
