@@ -1,4 +1,4 @@
-# amltargets 0.4.0
+# amltargets (development version)
 
 ## Breaking changes and renames
 
