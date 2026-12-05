@@ -15,7 +15,7 @@ To avoid the common LLM trap of writing unnecessarily complex code, you must str
 * No Object-Oriented Boilerplate: Never generate S3, S4, or R6 class structures or deep nested environments unless explicitly instructed. Keep data in standard tibbles or data frames.
 
 ### Core Technical Constraints
-* Explicit Namespacing Only: NEVER use library() or require() to load external packages. You must explicitly call every non-base function using the package::function() syntax (e.g., targets::tar_target(), dplyr::mutate(), amltargets::tar_aml_run()).
+* Explicit Namespacing Only: NEVER use library() or require() to load external packages. You must explicitly call every non-base function using the package::function() syntax (e.g., targets::tar_target(), dplyr::mutate(), amltargets::tar_aml_job()).
 * Native Pipe Operator: Always use the native R pipe operator (|>) for chaining operations. Never use the magrittr pipe (%>%).
 * Standard Base R Exceptions: Use standard, lightweight base R functions only when they are fundamentally cleaner or more direct than their tidyverse equivalents (e.g., mean(), sum(), as.character()).
 

@@ -4,10 +4,10 @@
 \alias{token_exists}
 \title{Check whether a token file exists}
 \usage{
-token_exists(target_name)
+token_exists(key)
 }
 \arguments{
-\item{target_name}{Character. Target name.}
+\item{key}{Character. Target or branch name.}
 }
 \value{
 Logical scalar.

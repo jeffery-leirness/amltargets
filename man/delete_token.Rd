@@ -4,13 +4,13 @@
 \alias{delete_token}
 \title{Delete a token file}
 \usage{
-delete_token(target_name)
+delete_token(key)
 }
 \arguments{
-\item{target_name}{Character. Target name.}
+\item{key}{Character. Target or branch name.}
 }
 \value{
-Invisibly, the result of `unlink()`.
+Invisibly, the deleted path.
 }
 \description{
 Delete a token file

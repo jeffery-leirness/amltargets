@@ -7,120 +7,144 @@
 tar_aml_job(
   name,
   command,
-  cluster,
-  datastore_path,
+  cluster = NULL,
+  datastore_path = NULL,
   environment,
   resource_group = NULL,
   workspace = NULL,
-  poll_interval = 60L,
-  max_wait = Inf,
+  poll_interval = NULL,
+  max_wait = NULL,
+  datastore_uri = NULL,
+  tidy_eval = targets::tar_option_get("tidy_eval"),
+  pattern = NULL,
   ...
 )
 }
 \arguments{
-\item{name}{Symbol. The name of the target (unevaluated).}
+\item{name}{Symbol. The name of the target.}
 
-\item{command}{Expression. The R expression to compute the target value
-(unevaluated). Passed to Azure ML as `Rscript -e '<command>'`.}
+\item{command}{Expression. The R expression to compute the target value.}
 
-\item{cluster}{Character scalar. Name of the Azure ML compute cluster.}
+\item{cluster}{Character scalar. Azure ML compute cluster name.}
 
-\item{datastore_path}{Character scalar. Azure ML datastore URI pointing to
-the targets cache on blob storage, e.g.
-`"azureml://datastores/workspaceblobstore/paths/pipeline/_targets/"`.}
+\item{datastore_path}{`r lifecycle::badge("deprecated")` Full datastore URI
+of the project's targets store. Use `datastore_uri` instead.}
 
-\item{environment}{Character scalar. Pre-formed Azure ML environment
-reference, e.g. `"azureml:r-tidyverse@latest"`.}
+\item{environment}{Character scalar. Azure ML environment reference, e.g.
+`"azureml:r-tidyverse@latest"`. Part of the command, since it can change
+the result.}
 
-\item{resource_group}{Character scalar. Azure resource group name. If `NULL`
-(the default), falls back to the `AZURE_RESOURCE_GROUP` environment
-variable. An error is raised if neither is set.}
+\item{resource_group}{Character scalar. Azure resource group name.}
 
-\item{workspace}{Character scalar. Azure ML workspace name. If `NULL`
-(the default), falls back to the `AZURE_ML_WORKSPACE` environment
-variable. An error is raised if neither is set.}
+\item{workspace}{Character scalar. Azure ML workspace name.}
 
-\item{poll_interval}{Integer scalar. Seconds to wait between status polls.
-Defaults to `60L`.}
+\item{poll_interval}{Numeric scalar. Seconds between status polls. Defaults
+to `60`.}
 
-\item{max_wait}{Numeric scalar. Maximum seconds for this local session to
-poll for job completion. Defaults to `Inf` (unlimited). Reaching the limit
-stops polling but does not cancel the Azure ML job; the token is retained
-so a later call can resume.}
+\item{max_wait}{Numeric scalar. Maximum seconds to poll before giving up
+(the job keeps running and the token is retained). Defaults to `Inf`.}
+
+\item{datastore_uri}{Character scalar. Azure ML datastore URI of the folder
+holding one targets store per project, e.g.
+`"azureml://datastores/workspaceblobstore/paths/pipeline/"`. The
+`TAR_PROJECT` name (default `"main"`) is appended.}
+
+\item{tidy_eval}{Logical scalar. Whether to apply tidy evaluation (`!!`) to
+`command` and `pattern`, as in [targets::tar_target()].}
+
+\item{pattern}{Language to define branching, as in [targets::tar_target()].}
 
 \item{...}{Additional arguments forwarded to [targets::tar_target_raw()],
-e.g. `format`, `pattern`, `priority`.}
+e.g. `format`, `packages`, `deployment`.}
 }
 \value{
-A [targets::tar_target()] object.
+A target object, as returned by [targets::tar_target()].
 }
 \description{
 A drop-in replacement for [targets::tar_target()] that offloads the target's
-computation to an Azure ML Compute Cluster as an asynchronous Command Job.
+computation to an Azure ML compute cluster as an asynchronous command job.
 Job state is tracked via a JSON token file so the pipeline survives local
 sleep and reboot cycles.
 }
 \details{
-The function uses non-standard evaluation so that \pkg{targets} can perform
-automatic static code analysis on `command` and detect upstream dependencies.
+The command is captured with non-standard evaluation so \pkg{targets} can
+detect upstream dependencies, and supports `!!` when `tidy_eval = TRUE`.
 }
 \section{Storage architecture}{
 
 This package assumes a split-storage deployment:
-* **Code** lives on `workspacefileshare` (Azure Files), mounted on both the
-  local Compute Instance and the cluster. `code: "."` in the job YAML tells
-  Azure ML to snapshot the current directory from the fileshare as the job
-  source.
-* **Pipeline cache** (`_targets/`) lives on `workspaceblobstore` (Azure
-  Blob Storage), attached to the cluster via the job `outputs` block. The
-  cluster container symlinks the blob mount to `_targets/` before R runs.
+* **Code** lives on `workspacefileshare` (Azure Files). The project
+  directory is uploaded as the job's code snapshot.
+* **Pipeline cache** lives on `workspaceblobstore` (Azure Blob Storage) at
+  `<datastore_uri>/<project>/`. The cluster links it to the project's
+  targets store path before R runs. Locally, [tar_aml_meta_download()]
+  links `objects/` and `azure_transfers/` to the same blob folder.
+
+Upstream values are sent to the cluster in
+`azure_transfers/<target>-inputs.qs2`, together with the command. The
+cluster loads the pipeline's packages and functions with
+[targets::tar_load_globals()], evaluates the command, and writes
+`azure_transfers/<target>-result.qs2`. Result files are kept after
+completion so a failed local store write can be retried without a new job;
+remove them with [tar_aml_clean_transfers()].
 }
 
 \section{Execution modes}{
 
-The orchestrator selects a mode at runtime:
-* **Cluster mode** — triggered when the environment variable
-  `AZUREML_RUN_ID` is set (i.e., the code is already running inside an
-  Azure ML job). The command is evaluated locally on the cluster.
-* **Forced local mode** — triggered when `getOption("tar_azure_ml_local")`
-  is `TRUE` or `TAR_AZURE_ML_LOCAL=true` is set. Useful for testing
-  pipelines without submitting cloud jobs.
+* **Cluster mode** — `AZUREML_RUN_ID` is set (the code is already running
+  inside an Azure ML job). The command is evaluated directly.
+* **Forced local mode** — `getOption("amltargets.local")` (or the older
+  `tar_azure_ml_local` option) is `TRUE`, or `TAR_AZURE_ML_LOCAL=true`.
 * **Hybrid mode** (default) — the target is submitted as an Azure ML
-  Command Job and the local R session polls until completion.
+  command job and the R process running the target polls until it finishes.
+  With the default `deployment = "main"` this blocks the main process; use a
+  \pkg{crew} controller with `deployment = "worker"` to poll several jobs at
+  once.
+}
+
+\section{Job settings}{
+
+Settings that do not change the result are read when the target runs, so
+changing them does not invalidate the target. Each is resolved from the
+argument, then the option, then the environment variable:
+
+| Argument | Option | Environment variable |
+|---|---|---|
+| `cluster` | `amltargets.cluster` | `AMLTARGETS_CLUSTER` |
+| `datastore_uri` | `amltargets.datastore_uri` | `AMLTARGETS_DATASTORE_URI` |
+| `resource_group` | `amltargets.resource_group` | `AZURE_RESOURCE_GROUP` |
+| `workspace` | `amltargets.workspace` | `AZURE_ML_WORKSPACE` |
+| `poll_interval` | `amltargets.poll_interval` | `AMLTARGETS_POLL_INTERVAL` |
+| `max_wait` | `amltargets.max_wait` | `AMLTARGETS_MAX_WAIT` |
+
+Arguments supplied directly are written into the target's command, so
+changing them reruns the target; prefer options or environment variables.
+Environment variables also reach \pkg{crew} workers, options do not.
+
+A resume token records a fingerprint of the command, environment, and
+upstream values. If these change while a job is running, the old job is
+canceled and a new one submitted.
 }
 
 \examples{
 \dontrun{
-# Option 1: supply resource_group and workspace explicitly
-list(
-  tar_aml_job(
-    heavy_model,
-    train_model(data),
-    cluster = "gpu-cluster",
-    datastore_path = "azureml://datastores/workspaceblobstore/paths/pipeline/_targets/",
-    environment = "azureml:r-tidyverse@latest",
-    resource_group = "my-rg",
-    workspace = "my-ws"
-  )
-)
-
-# Option 2: set env vars once (e.g., in .Renviron or pipeline setup)
+# Usually set once, e.g. in .Renviron:
 # AZURE_RESOURCE_GROUP=my-rg
 # AZURE_ML_WORKSPACE=my-ws
+# AMLTARGETS_CLUSTER=cpu-cluster
+# AMLTARGETS_DATASTORE_URI=azureml://datastores/workspaceblobstore/paths/pipeline/
 list(
   tar_aml_job(
     heavy_model,
     train_model(data),
-    cluster = "gpu-cluster",
-    datastore_path = "azureml://datastores/workspaceblobstore/paths/pipeline/_targets/",
-    environment = "azureml:r-tidyverse@latest",
+    environment = "azureml:r-tidyverse@latest"
   ),
   tar_aml_job(
     predictions,
-    predict_model(heavy_model),
-    cluster = "cpu-cluster",
-    datastore_path = "azureml://datastores/workspaceblobstore/paths/pipeline/_targets/",
+    predict_model(heavy_model, region),
     environment = "azureml:r-tidyverse@latest",
+    cluster = "gpu-cluster",
+    pattern = map(region)
   )
 )
 }

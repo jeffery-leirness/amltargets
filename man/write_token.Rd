@@ -4,17 +4,23 @@
 \alias{write_token}
 \title{Write a job token file}
 \usage{
-write_token(target_name, run_id)
+write_token(key, run_id, fingerprint = NULL, status = "submitted")
 }
 \arguments{
-\item{target_name}{Character. Target name.}
+\item{key}{Character. Target or branch name.}
 
 \item{run_id}{Character. Azure ML Run ID.}
+
+\item{fingerprint}{Character. Hash of the command, environment, and inputs,
+or `NULL`.}
+
+\item{status}{Character. `"submitted"` or `"completed"`.}
 }
 \value{
 Invisibly, the path written.
 }
 \description{
-Write a job token file
+The token is written to a temporary file and moved into place so an
+interrupted write never leaves a truncated token.
 }
 \keyword{internal}

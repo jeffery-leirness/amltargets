@@ -4,13 +4,15 @@
 \alias{token_path}
 \title{Path to the JSON token file for a target}
 \usage{
-token_path(target_name)
+token_path(key, store = targets::tar_path_store())
 }
 \arguments{
-\item{target_name}{Character. Target name.}
+\item{key}{Character. Target or branch name.}
+
+\item{store}{Character. targets store path.}
 }
 \value{
-Character file path inside the active targets store.
+Character file path inside the targets store.
 }
 \description{
 Path to the JSON token file for a target

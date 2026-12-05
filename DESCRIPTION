@@ -1,6 +1,6 @@
 Package: amltargets
 Title: Azure ML Target Factory for the targets Package
-Version: 0.3.1
+Version: 0.4.0
 Authors@R: 
     person(
       given = "Jeffery", 
@@ -9,8 +9,6 @@ Authors@R:
       role = c("aut", "cre"), 
       comment = c(ORCID = "0000-0003-3604-2790")
     )
-Author: Jeffery Leirness [aut, cre]
-Maintainer: Jeffery Leirness <jeffery.leirness@noaa.gov>
 Description: Provides a targets Target Factory (Archetype) that offloads heavy
     targets to Azure ML Compute Clusters as asynchronous Command Jobs. Job state
     is tracked via JSON token files on a shared Azure Blob storage mount so that
@@ -24,15 +22,21 @@ Imports:
     cli,
     fs,
     jsonlite,
+    lifecycle,
     processx,
     purrr,
+    qs2,
+    rlang,
+    stats,
     targets,
+    tools,
     yaml
 Remotes:
     jeffery-leirness/amltools
 Suggests:
     testthat (>= 3.0.0),
     withr,
+    callr,
     knitr,
     rmarkdown
 VignetteBuilder: knitr

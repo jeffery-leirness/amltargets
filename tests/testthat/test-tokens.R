@@ -4,7 +4,7 @@ test_that("token helpers roundtrip correctly", {
   withr::with_dir(tmp_dir, {
     amltargets:::write_token("tok_target", "run-tok-001")
     expect_true(amltargets:::token_exists("tok_target"))
-    expect_equal(amltargets:::read_token("tok_target"), "run-tok-001")
+    expect_equal(amltargets:::read_token("tok_target")$run_id, "run-tok-001")
     amltargets:::delete_token("tok_target")
     expect_false(amltargets:::token_exists("tok_target"))
   })

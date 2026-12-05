@@ -50,20 +50,24 @@ Before running `tar_aml_job()`, make sure you have:
 - Azure CLI installed and authenticated (`az login`)
 - An Azure ML workspace and compute cluster
 - A registered Azure ML environment containing R and your dependencies
-- A datastore path for the shared `_targets` cache, for example:
-  `azureml://datastores/workspaceblobstore/paths/pipeline/_targets/`
+- A datastore folder holding one targets store per project, for example:
+  `azureml://datastores/workspaceblobstore/paths/pipeline/` (the
+  `TAR_PROJECT` name, default `main`, is appended)
 
-You can set workspace defaults once in `.Renviron`:
+Set job settings once in `.Renviron`. They are read when targets run, so
+changing them does not invalidate targets:
 
 ```ini
 AZURE_RESOURCE_GROUP=my-resource-group
 AZURE_ML_WORKSPACE=my-ml-workspace
+AMLTARGETS_CLUSTER=gpu-cluster
+AMLTARGETS_DATASTORE_URI=azureml://datastores/workspaceblobstore/paths/pipeline/
 ```
 
 ### Shared `_targets` store
 
-Use `aml_init()` instead of a manual `az ml datastore mount` + symlink step.
-It mounts blob storage, establishes parity symlinks, and pulls cloud metadata
+Use `tar_aml_setup()` instead of a manual `az ml datastore mount` + symlink step.
+It mounts blob storage, establishes parity symlinks, and downloads cloud metadata
 into your local session in one call. See
 [Sharing the `_targets` store](https://jeffery-leirness.github.io/amltargets/articles/amltargets-run.html#sharing-the-_targets-store-between-local-and-cluster)
 in the vignette for the full workflow.
@@ -76,8 +80,6 @@ compute-heavy steps.
 ```{r usage, eval=FALSE}
 library(targets)
 library(amltargets)
-
-DATASTORE <- "azureml://datastores/workspaceblobstore/paths/pipeline/_targets/"
 
 list(
   tar_target(raw_data, mtcars),
@@ -97,10 +99,7 @@ list(
   tar_aml_job(
     model_fit,
     lm(mpg ~ wt + cyl, data = splits$train),
-    cluster = "gpu-cluster",
-    datastore_path = DATASTORE,
-    environment = "azureml:r-tidyverse@latest",
-    poll_interval = 60L
+    environment = "azureml:r-tidyverse@latest"
   ),
 
   tar_target(
@@ -126,9 +125,9 @@ At runtime, the orchestrator automatically selects one mode:
 - Hybrid (default): submit to Azure ML and poll until terminal state
 - Cluster mode: if `AZUREML_RUN_ID` is set, evaluate directly on-cluster
 - Forced local mode: if `TAR_AZURE_ML_LOCAL=true` or
-  `options(tar_azure_ml_local = TRUE)`
+  `options(amltargets.local = TRUE)`
 
-Hybrid polling waits indefinitely by default. Set `max_wait` on `tar_aml_job()`
+Hybrid polling waits indefinitely by default. Set `max_wait` (or `AMLTARGETS_MAX_WAIT`)
 to limit how long one local `tar_make()` call waits; a timeout retains the run
 token so a later call can resume polling the same job; it does not cancel the
 remote Azure ML job.
@@ -144,33 +143,48 @@ Sys.unsetenv("TAR_AZURE_ML_LOCAL")
 ## How resilience works
 
 When an Azure ML job is submitted, `amltargets` writes a token file containing
-the run ID. If `tar_make()` is interrupted (sleep, reboot, session exit), the
-next run resumes tracking the existing Azure ML job instead of creating a
-duplicate submission.
+the run ID and a fingerprint of the command, environment, and upstream values.
+If `tar_make()` is interrupted (sleep, reboot, session exit), the next run
+resumes tracking the existing Azure ML job instead of creating a duplicate
+submission. If the command or inputs changed in the meantime, the old job is
+canceled and a new one submitted. Branches of a `pattern` each get their own
+job and token.
+
+Results are kept in `azure_transfers/` after a job completes, so a failed local
+store write can be retried without a new job. Run `tar_aml_clean_transfers()`
+after a successful `tar_make()` to free blob storage.
 
 ## Shared `_targets` store
 
 `tar_aml_job()` writes results into the blob-backed `_targets/` cache on the
-cluster. The `aml_*()` store helpers keep your local session in sync with it.
+cluster. The `tar_aml_*()` store helpers, named after
+`targets::tar_meta_download()` and friends, keep your local session in sync
+with it.
 
-`aml_init()` replaces any manual mount step — it detects the environment,
-mounts blob storage, and pulls cloud metadata locally. Call it once at the top
-of your session, then push metadata back after each `tar_make()`:
+`tar_aml_setup()` replaces any manual mount step — it detects the environment,
+mounts blob storage, records the storage settings as `amltargets.*` options,
+and downloads cloud metadata locally. Call it once at the top of your session,
+then upload metadata after each `tar_make()`:
 
 ```{r store-lifecycle, eval=FALSE}
-store <- aml_init(
+tar_aml_setup(
   account_name     = "mystorageacct",
   container_name   = "mycontainer",
   cloud_store_path = "pipeline/_targets"
 )
 
 tar_make()
-aml_store_push(store$cloud_store_base)
+tar_aml_meta_upload()
 ```
 
-After cluster jobs land, call `aml_store_sync()` to remount and re-pull fresh
-metadata. `aml_store_verify()` self-heals a broken local cache;
-`aml_store_reset()` wipes it cleanly without touching cloud objects.
+After cluster jobs land, call `tar_aml_refresh()` to remount and download fresh
+metadata. `tar_aml_validate_store()` repairs a broken local store;
+`tar_aml_destroy_local()` clears it without touching cloud objects or Azure ML
+resume tokens. Helpers refuse to overwrite local metadata that was never
+uploaded unless you pass `force = TRUE`.
+
+The older `aml_init()`, `aml_parity()`, and `aml_store_*()` names still work
+but are deprecated.
 
 See the [store lifecycle vignette section](https://jeffery-leirness.github.io/amltargets/articles/amltargets-run.html#sharing-the-_targets-store-between-local-and-cluster)
 for full details.

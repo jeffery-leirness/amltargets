@@ -2,17 +2,18 @@
 % Please edit documentation in R/tokens.R
 \name{read_token}
 \alias{read_token}
-\title{Read the Run ID from a token file}
+\title{Read a token file}
 \usage{
-read_token(target_name)
+read_token(key)
 }
 \arguments{
-\item{target_name}{Character. Target name.}
+\item{key}{Character. Target or branch name.}
 }
 \value{
-Run ID (character scalar).
+Named list with `run_id`, `status`, and (if recorded)
+  `fingerprint`.
 }
 \description{
-Read the Run ID from a token file
+Read a token file
 }
 \keyword{internal}
